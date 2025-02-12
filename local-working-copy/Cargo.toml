@@ -23,6 +23,7 @@ async-trait = { workspace = true }
 bstr = { workspace = true }
 either = { workspace = true }
 futures = { workspace = true }
+gix = { workspace = true }
 itertools = { workspace = true }
 jj-config = { workspace = true }
 jj-core = { workspace = true }

@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]
 
+pub mod custom_matchers;
 mod eol;
 pub mod fsmonitor;
 pub mod local_working_copy;

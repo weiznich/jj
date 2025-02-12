@@ -335,10 +335,10 @@ pub(crate) async fn cmd_squash(
         commit
     };
 
-    let fileset_expression = tx
+    let (matcher, fileset_expression) = tx
         .base_workspace_helper()
-        .parse_file_patterns(ui, &args.paths)?;
-    let matcher = fileset_expression.to_matcher();
+        .file_matcher_and_fileset(ui, &args.paths)
+        .await?;
     let diff_selector =
         tx.base_workspace_helper()
             .diff_selector(ui, args.tool.as_deref(), args.interactive)?;

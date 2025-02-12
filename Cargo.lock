@@ -3026,6 +3026,7 @@ dependencies = [
  "bstr",
  "either",
  "futures 0.3.34",
+ "gix",
  "itertools 0.15.0",
  "jj-config",
  "jj-core",

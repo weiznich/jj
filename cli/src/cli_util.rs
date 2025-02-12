@@ -82,6 +82,7 @@ use jj_lib::fileset::FilesetAliasesMap;
 use jj_lib::fileset::FilesetDiagnostics;
 use jj_lib::fileset::FilesetExpression;
 use jj_lib::fileset::FilesetParseContext;
+use jj_lib::git::GitSettings;
 use jj_lib::gitignore::GitIgnoreError;
 use jj_lib::gitignore::GitIgnoreFile;
 use jj_lib::id_prefix::IdPrefixContext;
@@ -2315,6 +2316,38 @@ to the current parents may contain changes from multiple commits.
         self.path_converter().parse_file_path(input)
     }
 
+    pub async fn file_matcher_and_fileset(
+        &self,
+        ui: &Ui,
+        values: &[String],
+    ) -> Result<(Box<dyn Matcher>, FilesetExpression), CommandError> {
+        let fileset_expression = self.parse_file_patterns(ui, values)?;
+        let mut matcher = fileset_expression.to_matcher();
+        if GitSettings::from_settings(self.settings())?.ignore_lfs_files
+            && let Some(wc_commit) = self.get_wc_commit().await?
+        {
+            let root = self.workspace().workspace_root();
+            let lfs_matcher = jj_lib::custom_matchers::GitAttributesMatcher::new(
+                &wc_commit.tree(),
+                root,
+            )
+            .await
+            .map_err(|err| internal_error_with_message("Failed to read Git LFS attributes", err))?;
+            matcher = Box::new(jj_lib::matchers::DifferenceMatcher::new(matcher, lfs_matcher));
+        }
+        Ok((matcher, fileset_expression))
+    }
+
+    /// Parses the given strings as file patterns, convert it to a matcher and
+    /// apply Git LFS exclusions if requested
+    pub async fn file_matcher(
+        &self,
+        ui: &Ui,
+        values: &[String],
+    ) -> Result<Box<dyn Matcher>, CommandError> {
+        Ok(self.file_matcher_and_fileset(ui, values).await?.0)
+    }
+
     /// Parses the given strings as file patterns.
     pub fn parse_file_patterns(
         &self,
@@ -3769,6 +3802,18 @@ pub fn print_checkout_stats(
 Discard the conflicting changes with `jj restore --from {}`.",
             short_commit_hash(new_commit.id()),
             short_commit_hash(new_commit.id())
+        )?;
+    }
+    if stats.skipped_lfs_files != 0 {
+        writeln!(
+            ui.warning_default(),
+            "Git LFS paths changed in the target revision and were left untouched on disk ({}).",
+            stats.skipped_lfs_files
+        )?;
+        writeln!(
+            ui.hint_default(),
+            "Refresh these paths manually. In a colocated Git working copy, \
+             `git lfs checkout` can populate missing files or matching LFS pointers from Git HEAD."
         )?;
     }
     Ok(())

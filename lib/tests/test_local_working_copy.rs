@@ -680,7 +680,8 @@ fn test_conflicting_changes_on_disk() -> TestResult {
             updated_files: 0,
             added_files: 3,
             removed_files: 0,
-            skipped_files: 3
+            skipped_files: 3,
+            ..CheckoutStats::default()
         }
     );
 
@@ -904,7 +905,8 @@ fn test_materialize_snapshot_conflicted_files() -> TestResult {
             updated_files: 0,
             added_files: 2,
             removed_files: 0,
-            skipped_files: 0
+            skipped_files: 0,
+            ..CheckoutStats::default()
         }
     );
 
@@ -2856,6 +2858,7 @@ fn test_fsmonitor() -> TestResult {
             .collect();
         let settings = TreeStateSettings {
             fsmonitor_settings: FsmonitorSettings::Test { changed_files },
+            skip_git_lfs_files: false,
             ..tree_state_settings.clone()
         };
         let mut tree_state = TreeState::load(
@@ -2949,6 +2952,7 @@ fn track_ignored_with_flag_and_fsmonitor() -> TestResult {
             .collect();
         let settings = TreeStateSettings {
             fsmonitor_settings: FsmonitorSettings::Test { changed_files },
+            skip_git_lfs_files: false,
             ..tree_state_settings.clone()
         };
         let mut tree_state = TreeState::load(
@@ -3010,6 +3014,7 @@ fn fsmonitor_gitignore_rescan_subtree() -> TestResult {
             .collect();
         let settings = TreeStateSettings {
             fsmonitor_settings: FsmonitorSettings::Test { changed_files },
+            skip_git_lfs_files: false,
             ..tree_state_settings.clone()
         };
         let mut tree_state = TreeState::load(

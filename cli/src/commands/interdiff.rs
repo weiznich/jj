@@ -109,8 +109,9 @@ pub(crate) async fn cmd_interdiff(
         resolve_revset(ui, &workspace_command, args.from.as_deref()).await?;
     let (to, to_roots, to_heads) =
         resolve_revset(ui, &workspace_command, args.to.as_deref()).await?;
-    let fileset_expression = workspace_command.parse_file_patterns(ui, &args.paths)?;
-    let matcher = fileset_expression.to_matcher();
+    let (matcher, fileset_expression) = workspace_command
+        .file_matcher_and_fileset(ui, &args.paths)
+        .await?;
 
     let (from_tree, to_tree) = get_from_to_trees(
         &workspace_command,

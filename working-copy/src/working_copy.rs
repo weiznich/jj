@@ -261,6 +261,8 @@ pub struct CheckoutStats {
     /// working copy but were skipped because there was an untracked (probably
     /// ignored) file in its place.
     pub skipped_files: u32,
+    /// The number of changed paths skipped because Git LFS manages them.
+    pub skipped_lfs_files: u32,
 }
 
 /// The working-copy checkout failed.

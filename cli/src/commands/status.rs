@@ -78,8 +78,9 @@ pub(crate) async fn cmd_status(
     )?;
     let repo = workspace_command.repo();
     let maybe_wc_commit = workspace_command.get_wc_commit().await?;
-    let fileset_expression = workspace_command.parse_file_patterns(ui, &args.paths)?;
-    let matcher = fileset_expression.to_matcher();
+    let (matcher, fileset_expression) = workspace_command
+        .file_matcher_and_fileset(ui, &args.paths)
+        .await?;
     ui.request_pager();
     let mut formatter = ui.stdout_formatter();
     let formatter = formatter.as_mut();

@@ -569,6 +569,11 @@
                     "enum": ["always", "never", "on-multiple"],
                     "description": "When to prompt user before pushing changes to remote",
                     "default": "never"
+                },
+                "ignore-lfs-files": {
+                    "type": "boolean",
+                    "description": "Whether jj ignores files handled by Git LFS",
+                    "default": false
                 }
             }
         },

@@ -211,8 +211,9 @@ impl SplitArgs {
             .check_rewritable([target_commit.id()])
             .await?;
         let repo = workspace_command.repo();
-        let fileset_expression = workspace_command.parse_file_patterns(ui, &self.paths)?;
-        let matcher = fileset_expression.to_matcher();
+        let (matcher, fileset_expression) = workspace_command
+            .file_matcher_and_fileset(ui, &self.paths)
+            .await?;
         let diff_selector = workspace_command.diff_selector(
             ui,
             self.tool.as_deref(),

@@ -98,8 +98,9 @@ pub(crate) async fn cmd_absorb(
         .resolve()
         .await?;
 
-    let fileset_expression = workspace_command.parse_file_patterns(ui, &args.paths)?;
-    let matcher = fileset_expression.to_matcher();
+    let (matcher, fileset_expression) = workspace_command
+        .file_matcher_and_fileset(ui, &args.paths)
+        .await?;
 
     print_unmatched_explicit_paths(
         ui,

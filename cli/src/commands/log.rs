@@ -139,7 +139,9 @@ pub(crate) async fn cmd_log(
     let workspace_command = command.workspace_helper(ui).await?;
     let settings = workspace_command.settings();
 
-    let fileset_expression = workspace_command.parse_file_patterns(ui, &args.paths)?;
+    let (matcher, fileset_expression) = workspace_command
+        .file_matcher_and_fileset(ui, &args.paths)
+        .await?;
     let revset_expression = {
         // only use default revset if neither revset nor path are specified
         let mut expression = if args.revisions.is_empty() && args.paths.is_empty() {
@@ -182,7 +184,6 @@ pub(crate) async fn cmd_log(
     }
 
     let repo = workspace_command.repo();
-    let matcher = fileset_expression.to_matcher();
 
     let prio_revset = {
         let text = settings.get_string("revsets.log-graph-prioritize")?;

@@ -2153,6 +2153,17 @@ you can:
 executable-path = "/path/to/git"
 ```
 
+### Ignore Git LFS files
+
+Git LFS can replace pointer files with local file contents, which `jj` can
+report as changes. Enable this setting to skip files marked with `filter=lfs`
+in tracked `.gitattributes` files. Use Git LFS to manage those files.
+
+```toml
+[git]
+ignore-lfs-files = true
+```
+
 ## Gerrit settings
 
 ### Default remote

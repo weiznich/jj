@@ -205,6 +205,7 @@ impl WorkspacePool {
                 eol_conversion_mode: EolConversionMode::None,
                 exec_change_setting: ExecChangeSetting::Auto,
                 fsmonitor_settings: FsmonitorSettings::None,
+                skip_git_lfs_files: false,
             },
         })
     }

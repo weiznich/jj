@@ -45,6 +45,7 @@ use futures::stream;
 use gix::refspec::Instruction;
 use itertools::Itertools as _;
 use jj_config::config::ConfigGetError;
+use jj_config::config::ConfigGetResultExt;
 use jj_config::settings::UserSettings;
 use jj_core::backend::BackendError;
 use jj_core::backend::ChangeId;
@@ -129,17 +130,24 @@ pub struct GitSettings {
     pub record_synthetic_predecessors: bool,
     /// Whether to store the change ID in a header of Git commit objects.
     pub write_change_id_header: bool,
+    /// Whether to skip files managed by Git LFS.
+    pub ignore_lfs_files: bool,
 }
 
 impl GitSettings {
     /// Loads the Git settings from the user settings.
     pub fn from_settings(settings: &UserSettings) -> Result<Self, ConfigGetError> {
+        let ignore_lfs_files = settings
+            .get_bool("git.ignore-lfs-files")
+            .optional()?
+            .unwrap_or_default();
         Ok(Self {
             abandon_unreachable_commits: settings.get_bool("git.abandon-unreachable-commits")?,
             executable_path: settings.get("git.executable-path")?,
             record_synthetic_predecessors: settings
                 .get_bool("git.record-synthetic-predecessors")?,
             write_change_id_header: settings.get("git.write-change-id-header")?,
+            ignore_lfs_files,
         })
     }
 

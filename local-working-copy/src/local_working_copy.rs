@@ -52,6 +52,7 @@ use futures::io::AllowStdIo;
 use itertools::EitherOrBoth;
 use itertools::Itertools as _;
 use jj_config::config::ConfigGetError;
+use jj_config::config::ConfigGetResultExt;
 use jj_config::settings::UserSettings;
 use jj_core::backend::BackendError;
 use jj_core::backend::CopyId;
@@ -124,6 +125,8 @@ use tracing::instrument;
 use tracing::trace_span;
 
 pub use crate::eol::EolConversionMode;
+use crate::custom_matchers::GitAttributesMatcher;
+use crate::custom_matchers::GitAttributesMatcherError;
 use crate::eol::TargetEolStrategy;
 use crate::fsmonitor::FsmonitorSettings;
 #[cfg(feature = "watchman")]
@@ -996,6 +999,8 @@ pub struct TreeStateSettings {
     pub exec_change_setting: ExecChangeSetting,
     /// The fsmonitor (e.g. Watchman) to use, if any.
     pub fsmonitor_settings: FsmonitorSettings,
+    /// Whether to skip files managed by Git LFS.
+    pub skip_git_lfs_files: bool,
 }
 
 impl TreeStateSettings {
@@ -1006,6 +1011,10 @@ impl TreeStateSettings {
             eol_conversion_mode: EolConversionMode::try_from_settings(user_settings)?,
             exec_change_setting: user_settings.get("working-copy.exec-bit-change")?,
             fsmonitor_settings: FsmonitorSettings::from_settings(user_settings)?,
+            skip_git_lfs_files: user_settings
+                .get_bool("git.ignore-lfs-files")
+                .optional()?
+                .unwrap_or_default(),
         })
     }
 }
@@ -1031,6 +1040,7 @@ pub struct TreeState {
     exec_policy: ExecChangePolicy,
     fsmonitor_settings: FsmonitorSettings,
     target_eol_strategy: TargetEolStrategy,
+    skip_git_lfs_files: bool,
 }
 
 /// Error when reading or writing the [`TreeState`].
@@ -1133,6 +1143,7 @@ impl TreeState {
             eol_conversion_mode,
             exec_change_setting,
             fsmonitor_settings,
+            skip_git_lfs_files,
         }: &TreeStateSettings,
     ) -> Self {
         let exec_policy = ExecChangePolicy::new(*exec_change_setting, &state_path);
@@ -1150,6 +1161,7 @@ impl TreeState {
             exec_policy,
             fsmonitor_settings: fsmonitor_settings.clone(),
             target_eol_strategy: TargetEolStrategy::new(*eol_conversion_mode),
+            skip_git_lfs_files: *skip_git_lfs_files,
         }
     }
 
@@ -1361,7 +1373,10 @@ impl TreeState {
             max_new_file_size,
         } = options;
 
-        let sparse_matcher = self.sparse_matcher();
+        let sparse_matcher = self.file_matcher().await.map_err(|err| SnapshotError::Other {
+            message: "Failed to read Git LFS attributes".to_owned(),
+            err,
+        })?;
 
         let mut is_dirty = false;
         let FsmonitorMatcher {
@@ -1471,7 +1486,11 @@ impl TreeState {
                 .collect()
                 .await;
             let file_states = self.file_states.all();
-            let state_paths: HashSet<_> = file_states.paths().map(|path| path.to_owned()).collect();
+            let state_paths: HashSet<_> = file_states
+                .paths()
+                .filter(|path| sparse_matcher.matches(path))
+                .map(|path| path.to_owned())
+                .collect();
             assert_eq!(state_paths, tree_paths);
         }
         // Since untracked paths aren't cached in the tree state, we'll need to
@@ -2345,15 +2364,51 @@ impl TreeState {
             .map_err(|err| checkout_error_for_mtime_out_of_range(err, disk_path))
     }
 
+    async fn lfs_matcher(&self) -> Result<Option<GitAttributesMatcher>, GitAttributesMatcherError> {
+        if !self.skip_git_lfs_files {
+            return Ok(None);
+        }
+        GitAttributesMatcher::new(self.current_tree(), self.working_copy_path())
+            .await
+            .map(Some)
+    }
+
+    async fn file_matcher(&self) -> Result<Box<dyn Matcher>, Box<dyn Error + Send + Sync>> {
+        let sparse_matcher = self.sparse_matcher();
+        if let Some(lfs_matcher) = self.lfs_matcher().await? {
+            Ok(Box::new(DifferenceMatcher::new(sparse_matcher, lfs_matcher)))
+        } else {
+            Ok(sparse_matcher)
+        }
+    }
+
     /// Updates the files on disk to match `new_tree`.
     pub async fn check_out(
         &mut self,
         new_tree: &MergedTree,
     ) -> Result<CheckoutStats, CheckoutError> {
         let old_tree = self.tree.clone();
-        let stats = self
-            .update(&old_tree, new_tree, self.sparse_matcher().as_ref())
-            .await?;
+        let sparse_matcher = self.sparse_matcher();
+        let lfs_matcher = self.lfs_matcher().await.map_err(|err| CheckoutError::Other {
+            message: "Failed to read Git LFS attributes".to_owned(),
+            err: Box::new(err),
+        })?;
+        let stats = if let Some(lfs_matcher) = lfs_matcher {
+            let ignored_matcher = IntersectionMatcher::new(&sparse_matcher, &lfs_matcher);
+            let mut skipped_lfs_files = 0;
+            let mut diff = old_tree.diff_for_file_system(new_tree, &ignored_matcher);
+            while let Some(entry) = diff.next().await {
+                entry.values?;
+                skipped_lfs_files += 1;
+            }
+
+            let matcher = DifferenceMatcher::new(&sparse_matcher, &lfs_matcher);
+            let mut stats = self.update(&old_tree, new_tree, &matcher).await?;
+            stats.skipped_lfs_files = skipped_lfs_files;
+            stats
+        } else {
+            self.update(&old_tree, new_tree, sparse_matcher.as_ref()).await?
+        };
         self.tree = new_tree.clone();
         Ok(stats)
     }
@@ -2382,6 +2437,7 @@ impl TreeState {
             added_files: added_stats.added_files,
             removed_files: removed_stats.removed_files,
             skipped_files: added_stats.skipped_files,
+            ..CheckoutStats::default()
         })
     }
 
@@ -2393,12 +2449,7 @@ impl TreeState {
     ) -> Result<CheckoutStats, CheckoutError> {
         // TODO: maybe it's better not include the skipped counts in the "intended"
         // counts
-        let mut stats = CheckoutStats {
-            updated_files: 0,
-            added_files: 0,
-            removed_files: 0,
-            skipped_files: 0,
-        };
+        let mut stats = CheckoutStats::default();
         let mut changed_file_states = Vec::new();
         let mut deleted_files = HashSet::new();
         let mut prev_created_path: RepoPathBuf = RepoPathBuf::root();

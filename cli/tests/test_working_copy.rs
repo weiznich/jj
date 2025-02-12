@@ -19,6 +19,100 @@ use testutils::TestResult;
 use crate::common::TestEnvironment;
 
 #[test]
+fn test_snapshot_ignores_git_lfs_files_when_enabled() {
+    let test_env = TestEnvironment::default();
+    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    let work_dir = test_env.work_dir("repo");
+    work_dir.write_file(".gitattributes", "*.bin filter=lfs\n");
+    work_dir.write_file("tracked.bin", "original\n");
+    work_dir
+        .run_jj(["commit", "-m", "Add LFS attributes"])
+        .success();
+
+    work_dir.write_file("tracked.bin", "local content\n");
+    work_dir.write_file("untracked.bin", "new and unrelated contents\n");
+    work_dir.write_file("normal.txt", "normal content\n");
+    insta::assert_snapshot!(
+        work_dir.run_jj(["--config=git.ignore-lfs-files=true", "diff", "--summary"]),
+        @"
+        A normal.txt
+        [EOF]
+        "
+    );
+    insta::assert_snapshot!(
+        work_dir.run_jj(["--config=git.ignore-lfs-files=false", "diff", "--summary"]),
+        @"
+        A normal.txt
+        M tracked.bin
+        A untracked.bin
+        [EOF]
+        "
+    );
+}
+
+#[test]
+fn test_rebase_warns_about_skipped_git_lfs_changes() {
+    let test_env = TestEnvironment::default();
+    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    let work_dir = test_env.work_dir("repo");
+    work_dir.write_file(".gitattributes", "*.bin filter=lfs\n");
+    work_dir.write_file("tracked.bin", "original\n");
+    work_dir.run_jj(["commit", "-m", "Base"]).success();
+    work_dir.write_file("tracked.bin", "updated\n");
+    work_dir.run_jj(["bookmark", "create", "target"]).success();
+    work_dir.run_jj(["new", "target-"]).success();
+
+    test_env.add_config("git.ignore-lfs-files = true");
+    let output = work_dir.run_jj(["rebase", "-r", "@", "-d", "target"]).success();
+    assert!(output.stderr.to_string().contains(
+        "Warning: Git LFS paths changed in the target revision and were left untouched on disk (1)."
+    ));
+    assert!(
+        output
+            .stderr
+            .to_string()
+            .contains("Hint: Refresh these paths manually.")
+    );
+    assert_eq!(work_dir.read_file("tracked.bin"), "original\n");
+
+    let output = work_dir.run_jj(["new"]).success();
+    assert!(!output.stderr.to_string().contains("Warning: Git LFS paths"));
+}
+
+#[test]
+fn test_ignore_git_lfs_respects_attribute_precedence() {
+    let test_env = TestEnvironment::default();
+    test_env.run_jj_in(".", ["git", "init", "repo"]).success();
+    let work_dir = test_env.work_dir("repo");
+    work_dir.write_file(
+        ".gitattributes",
+        "[attr]large filter=lfs\n*.bin large\nroot-exception.bin -filter\n",
+    );
+    work_dir.write_file("nested/.gitattributes", "*.bin !filter\nonly-lfs.bin filter=lfs\n");
+    work_dir
+        .run_jj(["commit", "-m", "Add LFS attributes"])
+        .success();
+
+    for path in [
+        "ignored.bin",
+        "root-exception.bin",
+        "nested/visible.bin",
+        "nested/only-lfs.bin",
+        "sibling/ignored.bin",
+    ] {
+        work_dir.write_file(path, path);
+    }
+    insta::assert_snapshot!(
+        work_dir.run_jj(["--config=git.ignore-lfs-files=true", "diff", "--summary"]),
+        @"
+        A nested/visible.bin
+        A root-exception.bin
+        [EOF]
+        "
+    );
+}
+
+#[test]
 fn test_snapshot_large_file() {
     let test_env = TestEnvironment::default();
     test_env.run_jj_in(".", ["git", "init", "repo"]).success();

@@ -82,6 +82,7 @@ fn test_sparse_checkout() -> TestResult {
             added_files: 0,
             removed_files: 3,
             skipped_files: 0,
+            ..CheckoutStats::default()
         }
     );
     assert_eq!(locked_ws.locked_wc().sparse_patterns()?, sparse_patterns);
@@ -151,6 +152,7 @@ fn test_sparse_checkout() -> TestResult {
             added_files: 2,
             removed_files: 2,
             skipped_files: 0,
+            ..CheckoutStats::default()
         }
     );
     assert_eq!(locked_wc.sparse_patterns()?, sparse_patterns);
